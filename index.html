@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>QR Poison Detector</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+<style>
+  :root {
+    --bg: #080b0f;
+    --surface: #0e1318;
+    --surface2: #151c24;
+    --border: #1e2a35;
+    --accent: #00e5ff;
+    --accent2: #7c3aed;
+    --safe: #00c853;
+    --warn: #ffab00;
+    --danger: #ff3d00;
+    --text: #e8edf2;
+    --muted: #5a7080;
+    --font-mono: 'Space Mono', monospace;
+    --font-body: 'DM Sans', sans-serif;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-body);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0,229,255,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,229,255,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .app { position: relative; z-index: 1; max-width: 680px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+
+  /* Header */
+  .header { text-align: center; margin-bottom: 2.5rem; }
+  .logo {
+    display: inline-flex; align-items: center; gap: 10px;
+    font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.2em;
+    color: var(--accent); text-transform: uppercase;
+    border: 1px solid rgba(0,229,255,0.2);
+    padding: 5px 14px; border-radius: 99px;
+    margin-bottom: 1.25rem;
+  }
+  .logo-dot { width: 6px; height: 6px; background: var(--accent); border-radius: 50%; animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.4;transform:scale(0.8)} }
+  h1 {
+    font-family: var(--font-mono);
+    font-size: clamp(1.6rem, 5vw, 2.4rem);
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+  }
+  h1 span { color: var(--accent); }
+  .tagline { color: var(--muted); font-size: 14px; margin-top: 8px; font-weight: 300; }
+
+  /* Tabs */
+  .tabs { display: flex; gap: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 4px; margin-bottom: 1.5rem; }
+  .tab {
+    flex: 1; padding: 9px 12px; border: none; background: transparent;
+    color: var(--muted); font-family: var(--font-body); font-size: 13px; font-weight: 500;
+    border-radius: 7px; cursor: pointer; transition: all 0.2s;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .tab.active { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+  .tab:hover:not(.active) { color: var(--text); }
+  .tab svg { width: 15px; height: 15px; }
+
+  /* Panels */
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  /* URL Input Panel */
+  .input-group { display: flex; gap: 8px; margin-bottom: 1rem; }
+  .url-input {
+    flex: 1; background: var(--surface); border: 1px solid var(--border);
+    color: var(--text); font-family: var(--font-mono); font-size: 13px;
+    padding: 12px 16px; border-radius: 8px; outline: none;
+    transition: border-color 0.2s;
+  }
+  .url-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0,229,255,0.08); }
+  .url-input::placeholder { color: var(--muted); }
+  .scan-btn {
+    padding: 12px 22px; background: var(--accent); color: #000;
+    border: none; border-radius: 8px; font-weight: 600; font-size: 13px;
+    cursor: pointer; font-family: var(--font-body); transition: all 0.2s;
+    white-space: nowrap;
+  }
+  .scan-btn:hover { background: #33eaff; transform: translateY(-1px); }
+  .scan-btn:active { transform: translateY(0); }
+  .hint { font-size: 12px; color: var(--muted); margin-bottom: 1.25rem; }
+  .hint code { color: var(--accent); font-family: var(--font-mono); font-size: 11px; }
+
+  /* Camera Panel */
+  .camera-wrap {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; overflow: hidden; margin-bottom: 1rem;
+  }
+  #camera-video {
+    width: 100%; display: block; max-height: 320px; object-fit: cover; background: #000;
+  }
+  .camera-overlay {
+    position: relative;
+  }
+  .scan-frame {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+    width: 160px; height: 160px; pointer-events: none;
+  }
+  .scan-frame::before, .scan-frame::after,
+  .scan-frame span::before, .scan-frame span::after {
+    content: ''; position: absolute; width: 24px; height: 24px; border-color: var(--accent); border-style: solid;
+  }
+  .scan-frame::before { top:0; left:0; border-width: 2px 0 0 2px; }
+  .scan-frame::after { top:0; right:0; border-width: 2px 2px 0 0; }
+  .scan-frame span::before { bottom:0; left:0; border-width: 0 0 2px 2px; }
+  .scan-frame span::after { bottom:0; right:0; border-width: 0 2px 2px 0; }
+  .scan-line {
+    position: absolute; left: 10%; right: 10%; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    animation: scanline 2s linear infinite; top: 20%;
+  }
+  @keyframes scanline { 0%{top:20%} 100%{top:80%} }
+  #canvas-hidden { display: none; }
+  .cam-status {
+    padding: 10px 14px; font-size: 13px; color: var(--muted);
+    display: flex; align-items: center; gap: 8px;
+    border-top: 1px solid var(--border);
+  }
+  .cam-status.detected { color: var(--safe); }
+  .cam-status.error { color: var(--danger); }
+  .cam-btns { display: flex; gap: 8px; margin-bottom: 1rem; }
+  .cam-btn {
+    flex: 1; padding: 10px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text); border-radius: 8px;
+    font-size: 13px; font-family: var(--font-body); cursor: pointer;
+    transition: all 0.2s; font-weight: 500;
+  }
+  .cam-btn.primary { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 600; }
+  .cam-btn:hover { border-color: var(--accent); }
+
+  /* Image Upload Panel */
+  .upload-zone {
+    border: 2px dashed var(--border); border-radius: 12px;
+    padding: 2.5rem 1rem; text-align: center; cursor: pointer;
+    transition: all 0.2s; margin-bottom: 1rem; background: var(--surface);
+  }
+  .upload-zone:hover, .upload-zone.drag { border-color: var(--accent); background: rgba(0,229,255,0.03); }
+  .upload-icon { font-size: 2rem; margin-bottom: 10px; }
+  .upload-zone p { font-size: 14px; color: var(--muted); }
+  .upload-zone strong { color: var(--text); }
+  #file-input { display: none; }
+  #preview-img { width: 100%; max-height: 200px; object-fit: contain; border-radius: 8px; margin-bottom: 1rem; display: none; background: var(--surface); }
+
+  /* Result Card */
+  .result { margin-top: 1.5rem; display: none; animation: fadeUp 0.3s ease; }
+  @keyframes fadeUp { from{opacity:0;transform:translateY(12px)} to{opacity:1;transform:translateY(0)} }
+
+  .risk-banner {
+    border-radius: 12px; padding: 1.25rem 1.5rem;
+    display: flex; align-items: center; gap: 1rem;
+    margin-bottom: 1rem; border: 1px solid;
+  }
+  .risk-banner.safe { background: rgba(0,200,83,0.07); border-color: rgba(0,200,83,0.2); }
+  .risk-banner.suspicious { background: rgba(255,171,0,0.07); border-color: rgba(255,171,0,0.2); }
+  .risk-banner.dangerous { background: rgba(255,61,0,0.07); border-color: rgba(255,61,0,0.2); }
+
+  .score-ring { position: relative; width: 64px; height: 64px; flex-shrink: 0; }
+  .score-ring svg { transform: rotate(-90deg); }
+  .score-ring-num {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    font-family: var(--font-mono); font-size: 16px; font-weight: 700; line-height: 1;
+  }
+  .score-ring-num small { font-size: 9px; opacity: 0.6; font-weight: 400; }
+  .risk-info h3 { font-size: 16px; font-weight: 600; margin-bottom: 3px; }
+  .risk-info p { font-size: 13px; color: var(--muted); }
+
+  .section-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; margin-bottom: 10px; overflow: hidden;
+  }
+  .section-head {
+    padding: 10px 14px; font-size: 11px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted);
+    border-bottom: 1px solid var(--border); background: var(--surface2);
+  }
+  .threat-list { list-style: none; }
+  .threat-item {
+    padding: 10px 14px; font-size: 13px;
+    border-bottom: 1px solid var(--border); display: flex; gap: 10px; align-items: flex-start;
+  }
+  .threat-item:last-child { border-bottom: none; }
+  .threat-icon { flex-shrink: 0; margin-top: 1px; }
+  .meta-grid { display: grid; grid-template-columns: 1fr 1fr; }
+  .meta-item {
+    padding: 10px 14px; border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+  .meta-item:nth-child(even) { border-right: none; }
+  .meta-item:nth-last-child(-n+2) { border-bottom: none; }
+  .meta-key { font-size: 11px; color: var(--muted); margin-bottom: 3px; font-family: var(--font-mono); }
+  .meta-val { font-size: 13px; font-weight: 500; word-break: break-all; }
+
+  /* History */
+  .history-wrap { margin-top: 2rem; }
+  .history-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin-bottom: 8px; }
+  .history-item {
+    display: flex; align-items: center; gap: 10px; padding: 9px 12px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; margin-bottom: 6px; cursor: pointer; transition: border-color 0.2s;
+  }
+  .history-item:hover { border-color: var(--accent); }
+  .history-url { flex: 1; font-size: 12px; font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge {
+    font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 99px;
+    font-family: var(--font-mono); flex-shrink: 0;
+  }
+  .badge.safe { background: rgba(0,200,83,0.15); color: var(--safe); }
+  .badge.suspicious { background: rgba(255,171,0,0.15); color: var(--warn); }
+  .badge.dangerous { background: rgba(255,61,0,0.15); color: var(--danger); }
+
+  /* Loading */
+  .loading { display: none; text-align: center; padding: 2rem; }
+  .loading.active { display: block; }
+  .spinner {
+    width: 32px; height: 32px; border: 2px solid var(--border);
+    border-top-color: var(--accent); border-radius: 50%;
+    animation: spin 0.7s linear infinite; margin: 0 auto 12px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading p { font-size: 13px; color: var(--muted); font-family: var(--font-mono); }
+
+  @media(max-width:480px) {
+    .input-group { flex-direction: column; }
+    .scan-btn { width: 100%; }
+    .meta-grid { grid-template-columns: 1fr; }
+    .meta-item { border-right: none; }
+    .meta-item:nth-last-child(-n+2) { border-bottom: 1px solid var(--border); }
+    .meta-item:last-child { border-bottom: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Header -->
+  <div class="header">
+    <div class="logo"><div class="logo-dot"></div> AI Security Tool</div>
+    <h1>QR <span>Poison</span> Detector</h1>
+    <p class="tagline">Detect malicious QR codes before they detect you</p>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('url')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>
+      URL Input
+    </button>
+    <button class="tab" onclick="switchTab('camera')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>
+      Live Camera
+    </button>
+    <button class="tab" onclick="switchTab('image')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+      QR Image
+    </button>
+  </div>
+
+  <!-- URL Panel -->
+  <div class="panel active" id="panel-url">
+    <div class="input-group">
+      <input class="url-input" id="url-input" type="text" placeholder="https://example.com or paste any URL..." />
+      <button class="scan-btn" onclick="analyzeUrl()">Analyze</button>
+    </div>
+    <p class="hint">Multiple URLs? Separate with comma &nbsp;|&nbsp; <code>http://</code> added automatically</p>
+  </div>
+
+  <!-- Camera Panel -->
+  <div class="panel" id="panel-camera">
+    <div class="camera-wrap">
+      <div class="camera-overlay">
+        <video id="camera-video" autoplay playsinline muted></video>
+        <canvas id="canvas-hidden"></canvas>
+        <div class="scan-frame"><span></span></div>
+        <div class="scan-line"></div>
+      </div>
+      <div class="cam-status" id="cam-status">📷 Camera not started</div>
+    </div>
+    <div class="cam-btns">
+      <button class="cam-btn primary" onclick="startCamera()">▶ Start Camera</button>
+      <button class="cam-btn" onclick="stopCamera()">⏹ Stop</button>
+    </div>
+  </div>
+
+  <!-- Image Upload Panel -->
+  <div class="panel" id="panel-image">
+    <div class="upload-zone" id="upload-zone" onclick="document.getElementById('file-input').click()"
+         ondragover="event.preventDefault();this.classList.add('drag')"
+         ondragleave="this.classList.remove('drag')"
+         ondrop="handleDrop(event)">
+      <div class="upload-icon">📁</div>
+      <p><strong>Click to upload</strong> or drag & drop</p>
+      <p style="margin-top:4px;font-size:12px;">PNG, JPG, WEBP — QR code image</p>
+    </div>
+    <input type="file" id="file-input" accept="image/*" onchange="handleFileSelect(event)"/>
+    <img id="preview-img" alt="QR preview"/>
+    <button class="scan-btn" id="img-scan-btn" onclick="scanUploadedImage()" style="display:none;width:100%;margin-bottom:1rem;">🔍 Scan This QR Code</button>
+  </div>
+
+  <!-- Loading -->
+  <div class="loading" id="loading">
+    <div class="spinner"></div>
+    <p>Analyzing URL...</p>
+  </div>
+
+  <!-- Result -->
+  <div class="result" id="result"></div>
+
+  <!-- History -->
+  <div class="history-wrap" id="history-wrap" style="display:none;">
+    <p class="history-title">Scan History</p>
+    <div id="history-list"></div>
+  </div>
+
+</div>
+
+<script>
+// ── Feature extraction (mirrors Python logic) ─────────────
+const SUSPICIOUS_WORDS = ['login','verify','secure','update','account','confirm','suspend','alert','winner','prize','free','claim','restore','validate','bank','pin','password','credential'];
+const SUSPICIOUS_TLDS  = ['.tk','.ml','.ga','.cf','.xyz','.top','.click','.loan','.gq'];
+const SHORTENERS       = ['bit.ly','tinyurl','goo.gl','t.co','ow.ly','short.link'];
+const IP_RE            = /\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/;
+
+function extractFeatures(url) {
+  const lo = url.toLowerCase();
+  let parsed = { scheme:'', host:'', path:'', search:'' };
+  try { const u = new URL(url.startsWith('http') ? url : 'https://'+url); parsed = { scheme:u.protocol, host:u.hostname, path:u.pathname, search:u.search }; } catch(e){}
+  return [
+    url.length,
+    (url.match(/\./g)||[]).length,
+    (url.match(/-/g)||[]).length,
+    (url.match(/\d/g)||[]).length,
+    url.startsWith('http://') ? 1 : 0,
+    SUSPICIOUS_WORDS.filter(w=>lo.includes(w)).length,
+    IP_RE.test(url) ? 1 : 0,
+    (parsed.path.match(/\//g)||[]).length,
+    SHORTENERS.some(s=>lo.includes(s)) ? 1 : 0,
+    SUSPICIOUS_TLDS.some(t=>lo.includes(t)) ? 1 : 0,
+    url.includes('?') ? 1 : 0,
+    (parsed.host.match(/\./g)||[]).length,
+  ];
+}
+
+function calcRiskScore(url) {
+  const f = extractFeatures(url);
+  let s = 0;
+  s += Math.min(f[0]/2, 15);
+  s += f[2] * 6;
+  s += f[4] * 20;
+  s += f[5] * 10;
+  s += f[6] * 35;
+  s += f[8] * 15;
+  s += f[9] * 30;
+  s += f[1] > 3 ? (f[1]-3)*4 : 0;
+  return Math.min(100, Math.round(s));
+}
+
+function getRiskLevel(score) {
+  if (score <= 30) return { level:'SAFE',    cls:'safe',       color:'#00c853', msg:'This URL appears to be safe.' };
+  if (score <= 70) return { level:'SUSPICIOUS', cls:'suspicious', color:'#ffab00', msg:'Suspicious patterns detected. Be careful!' };
+  return               { level:'DANGEROUS', cls:'dangerous',  color:'#ff3d00', msg:'Likely a phishing or malicious link!' };
+}
+
+function explainThreats(url) {
+  const lo = url.toLowerCase(), reasons = [];
+  if (url.startsWith('http://'))
+    reasons.push({ icon:'🔓', text:'Uses HTTP (not HTTPS) — data can be intercepted' });
+  const fw = SUSPICIOUS_WORDS.filter(w=>lo.includes(w));
+  if (fw.length)
+    reasons.push({ icon:'⚠️', text:`Contains suspicious keywords: ${fw.slice(0,4).join(', ')}` });
+  if (IP_RE.test(url))
+    reasons.push({ icon:'🔴', text:'Uses raw IP address instead of a real domain name' });
+  const ft = SUSPICIOUS_TLDS.find(t=>lo.includes(t));
+  if (ft)
+    reasons.push({ icon:'🔴', text:`Suspicious domain extension (${ft}) — used in free phishing domains` });
+  const fs = SHORTENERS.find(s=>lo.includes(s));
+  if (fs)
+    reasons.push({ icon:'👁️', text:`Shortened URL (${fs}) — real destination is hidden` });
+  if ((url.match(/-/g)||[]).length > 2)
+    reasons.push({ icon:'⚠️', text:'Too many hyphens — common trick to impersonate brands' });
+  if (url.length > 100)
+    reasons.push({ icon:'⚠️', text:'Very long URL — often used to confuse and mislead users' });
+  if (!reasons.length)
+    reasons.push({ icon:'✅', text:'No suspicious patterns detected in this URL' });
+  return reasons;
+}
+
+function parseMeta(url) {
+  try {
+    const u = new URL(url.startsWith('http') ? url : 'https://'+url);
+    return {
+      Protocol: u.protocol.replace(':','').toUpperCase(),
+      Domain:   u.hostname || '—',
+      Path:     u.pathname || '/',
+      Params:   u.search ? u.search.substring(1) : 'None'
+    };
+  } catch(e) { return { Protocol:'—', Domain:'—', Path:'—', Params:'—' }; }
+}
+
+// ── Render result ──────────────────────────────────────────
+function renderResult(url) {
+  const score = calcRiskScore(url);
+  const { level, cls, color, msg } = getRiskLevel(score);
+  const reasons = explainThreats(url);
+  const meta    = parseMeta(url);
+
+  const circ = 2 * Math.PI * 26;
+  const dash  = (score / 100) * circ;
+
+  document.getElementById('result').style.display = 'block';
+  document.getElementById('result').innerHTML = `
+    <div class="risk-banner ${cls}">
+      <div class="score-ring">
+        <svg width="64" height="64" viewBox="0 0 64 64">
+          <circle cx="32" cy="32" r="26" fill="none" stroke="#1e2a35" stroke-width="5"/>
+          <circle cx="32" cy="32" r="26" fill="none" stroke="${color}" stroke-width="5"
+            stroke-dasharray="${dash.toFixed(1)} ${circ.toFixed(1)}" stroke-linecap="round"/>
+        </svg>
+        <div class="score-ring-num" style="color:${color}">${score}<small>/100</small></div>
+      </div>
+      <div class="risk-info">
+        <h3 style="color:${color}">${level}</h3>
+        <p>${msg}</p>
+      </div>
+    </div>
+
+    <div class="section-card">
+      <div class="section-head">🧠 Threat Analysis</div>
+      <ul class="threat-list">
+        ${reasons.map(r=>`<li class="threat-item"><span class="threat-icon">${r.icon}</span><span>${r.text}</span></li>`).join('')}
+      </ul>
+    </div>
+
+    <div class="section-card">
+      <div class="section-head">📊 URL Metadata</div>
+      <div class="meta-grid">
+        ${Object.entries(meta).map(([k,v])=>`
+          <div class="meta-item">
+            <div class="meta-key">${k}</div>
+            <div class="meta-val">${v}</div>
+          </div>`).join('')}
+      </div>
+    </div>
+  `;
+
+  addHistory(url, score, cls);
+  document.getElementById('result').scrollIntoView({ behavior:'smooth', block:'nearest' });
+}
+
+// ── URL Panel ──────────────────────────────────────────────
+function analyzeUrl() {
+  let val = document.getElementById('url-input').value.trim();
+  if (!val) return;
+
+  if (val.includes(',')) {
+    const urls = val.split(',').map(u=>u.trim()).filter(Boolean);
+    urls.forEach(u => { if (!u.startsWith('http')) u='https://'+u; renderResult(u); });
+    return;
+  }
+  if (!val.startsWith('http')) val = 'https://' + val;
+  showLoading();
+  setTimeout(() => { hideLoading(); renderResult(val); }, 400);
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('url-input').addEventListener('keydown', e => { if (e.key==='Enter') analyzeUrl(); });
+});
+
+// ── Tab switching ──────────────────────────────────────────
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach((t,i)=>t.classList.toggle('active', ['url','camera','image'][i]===name));
+  document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
+  document.getElementById('panel-'+name).classList.add('active');
+  if (name !== 'camera') stopCamera();
+}
+
+// ── Camera ─────────────────────────────────────────────────
+let camStream = null, camScanning = false, lastQR = '';
+
+function startCamera() {
+  const video   = document.getElementById('camera-video');
+  const canvas  = document.getElementById('canvas-hidden');
+  const ctx     = canvas.getContext('2d');
+  const status  = document.getElementById('cam-status');
+
+  status.className = 'cam-status';
+  status.textContent = '⏳ Requesting camera...';
+
+  navigator.mediaDevices.getUserMedia({ video: { facingMode:'environment' } })
+  .then(stream => {
+    camStream = stream;
+    video.srcObject = stream;
+    camScanning = true;
+    lastQR = '';
+    status.textContent = '✅ Camera active — point at a QR code';
+
+    function tick() {
+      if (!camScanning) return;
+      if (video.readyState === video.HAVE_ENOUGH_DATA) {
+        canvas.width  = video.videoWidth;
+        canvas.height = video.videoHeight;
+        ctx.drawImage(video, 0, 0);
+        const img  = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const code = jsQR(img.data, img.width, img.height, { inversionAttempts:'dontInvert' });
+        if (code && code.data && code.data !== lastQR) {
+          lastQR = code.data;
+          status.className = 'cam-status detected';
+          status.textContent = '🎯 QR detected: ' + code.data.substring(0,50) + (code.data.length>50?'...':'');
+          stopCamera();
+          showLoading();
+          setTimeout(() => {
+            hideLoading();
+            let url = code.data;
+            if (!url.startsWith('http')) url = 'https://' + url;
+            document.getElementById('url-input').value = url;
+            switchTab('url');
+            renderResult(url);
+          }, 500);
+          return;
+        }
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  })
+  .catch(err => {
+    status.className = 'cam-status error';
+    status.textContent = '❌ Camera error: ' + err.message;
+  });
+}
+
+function stopCamera() {
+  camScanning = false;
+  if (camStream) { camStream.getTracks().forEach(t=>t.stop()); camStream = null; }
+}
+
+// ── Image Upload ───────────────────────────────────────────
+let uploadedImageData = null;
+
+function handleDrop(e) {
+  e.preventDefault();
+  document.getElementById('upload-zone').classList.remove('drag');
+  const file = e.dataTransfer.files[0];
+  if (file) processImageFile(file);
+}
+
+function handleFileSelect(e) {
+  const file = e.target.files[0];
+  if (file) processImageFile(file);
+}
+
+function processImageFile(file) {
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const img = document.getElementById('preview-img');
+    img.src = e.target.result;
+    img.style.display = 'block';
+    document.getElementById('img-scan-btn').style.display = 'block';
+    uploadedImageData = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function scanUploadedImage() {
+  if (!uploadedImageData) return;
+  const img = new Image();
+  img.onload = function() {
+    const canvas = document.createElement('canvas');
+    canvas.width  = img.width;
+    canvas.height = img.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const code = jsQR(imageData.data, imageData.width, imageData.height, { inversionAttempts:'attemptBoth' });
+    if (code && code.data) {
+      let url = code.data;
+      if (!url.startsWith('http')) url = 'https://' + url;
+      showLoading();
+      setTimeout(() => {
+        hideLoading();
+        renderResult(url);
+      }, 400);
+    } else {
+      alert('❌ No QR code found in this image. Make sure the QR code is clear and well-lit.');
+    }
+  };
+  img.src = uploadedImageData;
+}
+
+// ── History ────────────────────────────────────────────────
+const history = [];
+
+function addHistory(url, score, cls) {
+  history.unshift({ url, score, cls });
+  if (history.length > 8) history.pop();
+  renderHistory();
+}
+
+function renderHistory() {
+  const wrap = document.getElementById('history-wrap');
+  const list = document.getElementById('history-list');
+  if (!history.length) { wrap.style.display = 'none'; return; }
+  wrap.style.display = 'block';
+  list.innerHTML = history.map((h,i) => `
+    <div class="history-item" onclick="reanalyze(${i})">
+      <span class="badge ${h.cls}">${h.score}/100</span>
+      <span class="history-url">${h.url}</span>
+    </div>`).join('');
+}
+
+function reanalyze(i) {
+  document.getElementById('url-input').value = history[i].url;
+  switchTab('url');
+  renderResult(history[i].url);
+}
+
+// ── Helpers ────────────────────────────────────────────────
+function showLoading() {
+  document.getElementById('loading').classList.add('active');
+  document.getElementById('result').style.display = 'none';
+}
+function hideLoading() {
+  document.getElementById('loading').classList.remove('active');
+}
+</script>
+</body>
+</html>
